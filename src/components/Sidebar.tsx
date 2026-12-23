@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { signOut, type User } from "firebase/auth";
 import type { ReactNode } from "react";
 import { usePortalData } from "@/components/PortalDataProvider";
+import { auth } from "@/lib/firebase";
 
 export interface NavItem {
   label: string;
@@ -16,14 +18,34 @@ export interface NavItem {
 interface SidebarProps {
   isOpen: boolean;
   onClose: () => void;
+  adminUser?: User | null;
 }
 
 /**
  * Left-sided warehouse portal navigation rendered with semantic <ul> and <li> tags.
  */
-export function Sidebar({ isOpen, onClose }: SidebarProps) {
+export function Sidebar({ isOpen, onClose, adminUser }: SidebarProps) {
   const pathname = usePathname();
-  const { summary } = usePortalData();
+  const router = useRouter();
+  const { summary, users } = usePortalData();
+  const activeUsersCount = users.filter((u) => u.active).length;
+
+  const handleSignOut = async () => {
+    if (auth) {
+      await signOut(auth);
+    }
+    onClose();
+    router.replace("/login");
+  };
+
+  const displayName = adminUser?.displayName || "Admin User";
+  const displayEmail = adminUser?.email || "admin@stockpulse.io";
+  const initials = displayName
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("") || "AD";
 
   const navItems: NavItem[] = [
     {
@@ -129,6 +151,29 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         >
           <path d="M3 3v18h18" />
           <path d="m19 9-5 5-4-4-3 3" />
+        </svg>
+      ),
+    },
+    {
+      label: "Users",
+      href: "/users",
+      badge: activeUsersCount > 0 ? String(activeUsersCount) : undefined,
+      badgeTone: "green",
+      icon: (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1.75}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
         </svg>
       ),
     },
@@ -268,18 +313,27 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         </nav>
 
         <div className="border-t border-red-100 p-4">
-          <div className="flex items-center gap-3 rounded-lg border border-red-100 bg-red-50/50 p-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-600 text-xs font-semibold text-white">
-              OP
+          <div className="space-y-2.5 rounded-lg border border-red-100 bg-red-50/50 p-2.5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-600 text-xs font-semibold text-white">
+                {initials}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-zinc-900">
+                  {displayName}
+                </p>
+                <p className="truncate text-xs text-zinc-500">{displayEmail}</p>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-zinc-900">
-                Ops Manager
-              </p>
-              <p className="truncate text-xs text-zinc-500">
-                ops@stockpulse.io
-              </p>
-            </div>
+            {adminUser && (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="w-full rounded-md border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-700 transition-colors hover:bg-red-50"
+              >
+                Sign out
+              </button>
+            )}
           </div>
         </div>
       </aside>

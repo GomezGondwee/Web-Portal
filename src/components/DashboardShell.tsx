@@ -1,12 +1,16 @@
 "use client";
 
-import { Suspense, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { onAuthStateChanged, signOut, type User } from "firebase/auth";
+import { doc, getDoc } from "firebase/firestore";
 import {
   PortalDataProvider,
   usePortalData,
   type FirestoreConnectionState,
 } from "@/components/PortalDataProvider";
 import { Sidebar } from "@/components/Sidebar";
+import { auth, db, isFirebaseConfigured } from "@/lib/firebase";
 
 function SidebarFallback() {
   return (
@@ -48,7 +52,29 @@ const STATUS_BADGE: Record<
   },
 };
 
-function DashboardLayoutFrame({ children }: { children: ReactNode }) {
+async function isAuthorizedAdmin(user: User): Promise<boolean> {
+  const tokenResult = await user.getIdTokenResult();
+  if (tokenResult.claims.role === "admin") {
+    return true;
+  }
+
+  if (db) {
+    const profileSnap = await getDoc(doc(db, "users", user.uid));
+    if (profileSnap.exists() && profileSnap.data()?.role === "admin") {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function DashboardLayoutFrame({
+  children,
+  adminUser,
+}: {
+  children: ReactNode;
+  adminUser: User | null;
+}) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { connectionState, errorMessage } = usePortalData();
   const badge = STATUS_BADGE[connectionState];
@@ -56,7 +82,11 @@ function DashboardLayoutFrame({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-screen bg-[#fff8f8] font-sans text-zinc-900">
       <Suspense fallback={<SidebarFallback />}>
-        <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+        <Sidebar
+          isOpen={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          adminUser={adminUser}
+        />
       </Suspense>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -108,13 +138,83 @@ function DashboardLayoutFrame({ children }: { children: ReactNode }) {
   );
 }
 
+function DashboardShellInner({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const isLoginRoute = pathname === "/login";
+
+  const [authState, setAuthState] = useState<
+    "checking" | "authenticated" | "unauthenticated"
+  >(auth && isFirebaseConfigured ? "checking" : "authenticated");
+  const [adminUser, setAdminUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    if (isLoginRoute || !isFirebaseConfigured || !auth) {
+      return;
+    }
+
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        setAdminUser(null);
+        setAuthState("unauthenticated");
+        router.replace("/login");
+        return;
+      }
+
+      try {
+        const allowed = await isAuthorizedAdmin(user);
+        if (!allowed) {
+          await signOut(auth);
+          setAdminUser(null);
+          setAuthState("unauthenticated");
+          router.replace("/login");
+          return;
+        }
+        setAdminUser(user);
+        setAuthState("authenticated");
+      } catch {
+        setAdminUser(user);
+        setAuthState("authenticated");
+      }
+    });
+
+    return () => unsubscribe();
+  }, [isLoginRoute, router]);
+
+  if (isLoginRoute) {
+    return <>{children}</>;
+  }
+
+  if (authState !== "authenticated") {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#fff8f8]">
+        <div className="flex items-center gap-3 rounded-xl border border-red-100 bg-white px-5 py-3.5 text-sm text-zinc-600 shadow-2xs">
+          <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-red-600" />
+          Checking administrator session...
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <PortalDataProvider>
+      <DashboardLayoutFrame adminUser={adminUser}>{children}</DashboardLayoutFrame>
+    </PortalDataProvider>
+  );
+}
+
 /**
- * Shared dashboard shell providing live Firestore context, left-sided navigation, and main content frame.
+ * Shared dashboard shell providing auth guarding, live Firestore context,
+ * left-sided navigation, and main content frame (bypassed on `/login`).
  */
 export function DashboardShell({ children }: { children: ReactNode }) {
   return (
-    <PortalDataProvider>
-      <DashboardLayoutFrame>{children}</DashboardLayoutFrame>
-    </PortalDataProvider>
+    <Suspense
+      fallback={
+        <div className="flex min-h-screen items-center justify-center bg-[#fff8f8]" />
+      }
+    >
+      <DashboardShellInner>{children}</DashboardShellInner>
+    </Suspense>
   );
 }

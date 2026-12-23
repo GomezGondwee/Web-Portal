@@ -14,6 +14,21 @@ export type CasingType = "Glass" | "Plastic";
 export type StockVelocity = "Fast" | "Moderate" | "Slow";
 export type StockHealth = "Healthy" | "Low Stock" | "Critical";
 export type OrderStatus = "Fulfilled" | "Processing" | "Shipped" | "Pending";
+export type UserRole = "warehouse_manager" | "admin";
+
+export interface PortalUser {
+  uid: string;
+  name: string;
+  email: string;
+  phone: string;
+  role: UserRole;
+  warehouseId: string;
+  assignedWarehouseIds: string[];
+  warehouseName: string;
+  location: string;
+  active: boolean;
+  createdAt: string;
+}
 
 export interface ProductCatalogEntry {
   skuPrefix: string;

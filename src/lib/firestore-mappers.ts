@@ -7,6 +7,8 @@ import {
   type OrderRecord,
   type OrderStatus,
   type StockVelocity,
+  type PortalUser,
+  type UserRole,
   type Warehouse,
   type WarehouseStatus,
 } from "@/lib/inventory-data";
@@ -180,6 +182,46 @@ export function mapInventoryDoc(
 export interface MappedOrderWithSort {
   order: OrderRecord;
   sortMs: number;
+}
+
+function normalizeUserRole(raw: unknown): UserRole {
+  const value = readString(raw, "warehouse_manager").toLowerCase();
+  return value === "admin" ? "admin" : "warehouse_manager";
+}
+
+/**
+ * Maps a `users/{uid}` Firestore document into the portal's PortalUser model.
+ */
+export function mapUserDoc(
+  docSnap: QueryDocumentSnapshot<DocumentData>
+): { user: PortalUser; sortMs: number } {
+  const data = docSnap.data();
+  const { label, sortMs } = formatOrderTime(data.createdAt);
+  const warehouseId = readString(data.warehouseId, "");
+  const assignedWarehouseIds = Array.isArray(data.assignedWarehouseIds)
+    ? data.assignedWarehouseIds
+        .map((id) => readString(id, ""))
+        .filter((id) => id.length > 0)
+    : warehouseId
+      ? [warehouseId]
+      : [];
+
+  return {
+    user: {
+      uid: docSnap.id,
+      name: readString(data.name, "Unnamed User"),
+      email: readString(data.email, ""),
+      phone: readString(data.phone, "—"),
+      role: normalizeUserRole(data.role),
+      warehouseId: warehouseId || assignedWarehouseIds[0] || "",
+      assignedWarehouseIds,
+      warehouseName: readString(data.warehouseName, ""),
+      location: readString(data.location, "Unassigned"),
+      active: typeof data.active === "boolean" ? data.active : true,
+      createdAt: label,
+    },
+    sortMs,
+  };
 }
 
 /**

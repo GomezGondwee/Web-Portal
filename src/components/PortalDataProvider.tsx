@@ -13,6 +13,7 @@ import { db, isFirebaseConfigured } from "@/lib/firebase";
 import {
   mapInventoryDoc,
   mapOrderDoc,
+  mapUserDoc,
   mapWarehouseDoc,
   type MappedOrderWithSort,
 } from "@/lib/firestore-mappers";
@@ -23,6 +24,7 @@ import {
   getPortalSummary,
   type InventoryItem,
   type OrderRecord,
+  type PortalUser,
   type Warehouse,
 } from "@/lib/inventory-data";
 
@@ -37,6 +39,7 @@ export interface PortalDataContextValue {
   warehouses: Warehouse[];
   inventory: InventoryItem[];
   orders: OrderRecord[];
+  users: PortalUser[];
   summary: ReturnType<typeof getPortalSummary>;
   dataSource: "firestore" | "sample";
   connectionState: FirestoreConnectionState;
@@ -86,6 +89,7 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
   const [liveWarehouses, setLiveWarehouses] = useState<Warehouse[] | null>(null);
   const [liveInventory, setLiveInventory] = useState<InventoryItem[]>([]);
   const [liveOrders, setLiveOrders] = useState<MappedOrderWithSort[]>([]);
+  const [liveUsers, setLiveUsers] = useState<PortalUser[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -127,10 +131,25 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
       }
     );
 
+    const unsubUsers = onSnapshot(
+      collection(db, "users"),
+      (snapshot) => {
+        const mapped = snapshot.docs
+          .map(mapUserDoc)
+          .sort((a, b) => b.sortMs - a.sortMs)
+          .map((entry) => entry.user);
+        setLiveUsers(mapped);
+      },
+      (err) => {
+        setErrorMessage((prev) => prev ?? err.message);
+      }
+    );
+
     return () => {
       unsubWarehouses();
       unsubInventory();
       unsubOrders();
+      unsubUsers();
     };
   }, []);
 
@@ -160,12 +179,13 @@ export function PortalDataProvider({ children }: { children: ReactNode }) {
       warehouses,
       inventory,
       orders: rawOrders,
+      users: liveUsers,
       summary: getPortalSummary(warehouses, inventory),
       dataSource: useLiveData ? "firestore" : "sample",
       connectionState,
       errorMessage,
     };
-  }, [liveWarehouses, liveInventory, liveOrders, errorMessage]);
+  }, [liveWarehouses, liveInventory, liveOrders, liveUsers, errorMessage]);
 
   return (
     <PortalDataContext.Provider value={value}>
